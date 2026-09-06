@@ -1,394 +1,415 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './Admin.css';
 import { useMax } from '../../hooks/useMax';
 import { useApi } from '../../hooks/useApi';
-import AdminOrders from './AdminOrders';
-import FeatureSettings from './FeatureSettings';
 import PromoManager from './PromoManager';
+import Statistics from './Statistics';
+import OrdersList from './OrdersList';
+import FeatureSettings from './FeatureSettings';
+import Integration1C from './Integration1C';
 
-const Admin = ({ products, categories, onAddProduct, onDeleteProduct, onBack }) => {
-    const { mx, user } = useMax();
-    const { request } = useApi();
-    
-    const [isAuthenticated, setIsAuthenticated] = useState(false);
-    const [password, setPassword] = useState('');
-    const [adminToken, setAdminToken] = useState('');
-    const [activeTab, setActiveTab] = useState('orders');
-    const [isLoading, setIsLoading] = useState(false);
-    
-    const [newProduct, setNewProduct] = useState({
-        title: '',
-        price: '',
-        description: '',
-        fullDescription: '',
-        categoryId: categories[0]?.id || '',
-        icon: '',
-        image: ''
-    });
+const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) => {
+  const { mx } = useMax();
+  const { request } = useApi();
+  
+  const [activeTab, setActiveTab] = useState('orders');
+  const [adminToken, setAdminToken] = useState('');
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isCheckingToken, setIsCheckingToken] = useState(true);
+  
+  const [loginData, setLoginData] = useState({ userId: '', password: '' });
+  const [loginError, setLoginError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-    const handleLogin = async () => {
-        if (!password.trim()) {
-            alert('Введите пароль');
-            return;
-        }
+  // Состояния для управления товарами
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newProduct, setNewProduct] = useState({
+    title: '',
+    description: '',
+    price: '',
+    categoryId: '',
+    icon: '📦'
+  });
 
-        if (!user || !user.id) {
-            const msg = 'Не удалось определить ваш ID. Пожалуйста, откройте приложение через Max.';
-            if (mx?.showAlert) mx.showAlert({ message: msg });
-            else alert(msg);
-            return;
-        }
-
-        const userIdStr = String(user.id).trim();
-        if (userIdStr === '' || userIdStr === 'undefined' || userIdStr === 'null') {
-            alert('Ваш ID не определён корректно. Перезапустите приложение.');
-            return;
-        }
-
-        setIsLoading(true);
-        try {
-            const result = await request('/api/admin/login', {
-                method: 'POST',
-                body: JSON.stringify({ 
-                    password, 
-                    userId: userIdStr 
-                })
-            });
-            
-            if (result.success && result.token) {
-                setIsAuthenticated(true);
-                setAdminToken(result.token);
-                if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('success');
-            }
-        } catch (error) {
-            let errorMsg = 'Неверный пароль или доступ запрещён';
-            if (error.message.includes('ID') || error.message.includes('403')) {
-                errorMsg = 'Доступ запрещён. Только администратор может войти.';
-            }
-            
-            if (mx?.showAlert) mx.showAlert({ message: errorMsg });
-            else alert(errorMsg);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleLogout = async () => {
-        try {
-            await request('/api/admin/logout', {
-                method: 'POST',
-                headers: { 'x-admin-token': adminToken }
-            });
-        } catch (error) {
-            console.error('Ошибка выхода:', error);
-        }
-        setIsAuthenticated(false);
-        setAdminToken('');
-        setPassword('');
-    };
-
-    const handleAddProduct = async () => {
-        if (!newProduct.title.trim() || !newProduct.price || !newProduct.categoryId) {
-            if (mx?.showAlert) {
-                mx.showAlert({ message: 'Заполните обязательные поля' });
-            } else {
-                alert('Заполните обязательные поля');
-            }
-            return;
-        }
-
-        setIsLoading(true);
-        try {
-            const product = {
-                id: 'custom-' + Date.now(),
-                title: newProduct.title.trim(),
-                price: Number(newProduct.price),
-                description: newProduct.description.trim(),
-                fullDescription: newProduct.fullDescription.trim() || newProduct.description.trim(),
-                categoryId: newProduct.categoryId,
-                icon: newProduct.icon || '📦',
-                image: newProduct.image.trim()
-            };
-
-            const result = await request('/api/products', {
-                method: 'POST',
-                headers: { 'x-admin-token': adminToken },
-                body: JSON.stringify(product)
-            });
-            
-            onAddProduct(result.product);
-            
-            setNewProduct({
-                title: '',
-                price: '',
-                description: '',
-                fullDescription: '',
-                categoryId: categories[0]?.id || '',
-                icon: '📦',
-                image: ''
-            });
-            
-            setActiveTab('list');
-            
-            if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('success');
-        } catch (error) {
-            alert(`Ошибка: ${error.message}`);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleDelete = async (productId) => {
-        if (!window.confirm('Удалить этот товар?')) return;
-        
-        setIsLoading(true);
-        try {
-            await request(`/api/products/${productId}`, { 
-                method: 'DELETE',
-                headers: { 'x-admin-token': adminToken }
-            });
-            onDeleteProduct(productId);
-            if (mx?.HapticFeedback) mx.HapticFeedback.impactOccurred('medium');
-        } catch (error) {
-            alert(`Ошибка: ${error.message}`);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    // ============================================
-    // ЭКРАН ВХОДА
-    // ============================================
-    if (!isAuthenticated) {
-        return (
-            <div className="admin-container">
-                {onBack && <button className="back-button" onClick={onBack}>← Назад</button>}
-                
-                <div className="admin-login">
-                    <div className="login-icon">🔐</div>
-                    <h2 className="login-title">Админ-панель</h2>
-                    <p className="login-subtitle">
-                        {user?.id ? `Вход для пользователя ID: ${user.id}` : 'Откройте приложение через Max для входа'}
-                    </p>
-                    
-                    {user?.id ? (
-                        <>
-                            <div className="form-group">
-                                <label className="form-label">Пароль</label>
-                                <input 
-                                    className="form-input" 
-                                    type="password" 
-                                    placeholder="Введите пароль" 
-                                    value={password} 
-                                    onChange={(e) => setPassword(e.target.value)} 
-                                    onKeyDown={(e) => e.key === 'Enter' && handleLogin()} 
-                                    disabled={isLoading} 
-                                />
-                            </div>
-                            <button 
-                                className="submit-button" 
-                                onClick={handleLogin} 
-                                disabled={isLoading}
-                            >
-                                {isLoading ? 'Проверка...' : 'Войти'}
-                            </button>
-                        </>
-                    ) : (
-                        <p style={{ color: '#ff3b30', textAlign: 'center' }}>
-                            ⚠️ Не удалось определить ваш ID.<br/>
-                            Откройте приложение через Max.
-                        </p>
-                    )}
-                </div>
-            </div>
-        );
+  // Проверка токена при загрузке
+  useEffect(() => {
+    const savedToken = localStorage.getItem('adminToken');
+    if (savedToken) {
+      validateToken(savedToken);
+    } else {
+      setIsCheckingToken(false);
     }
+  }, []);
 
-    // ============================================
-    // АДМИН-ПАНЕЛЬ
-    // ============================================
+  const validateToken = async (token) => {
+    try {
+      await request('/api/admin/orders', {
+        headers: { 'x-admin-token': token }
+      });
+      setAdminToken(token);
+      setIsAuthenticated(true);
+    } catch (error) {
+      localStorage.removeItem('adminToken');
+      setAdminToken('');
+      setIsAuthenticated(false);
+    } finally {
+      setIsCheckingToken(false);
+    }
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setIsLoading(true);
+    setLoginError('');
+
+    try {
+      const result = await request('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify(loginData)
+      });
+
+      if (result.success && result.token) {
+        setAdminToken(result.token);
+        localStorage.setItem('adminToken', result.token);
+        setIsAuthenticated(true);
+        if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('success');
+      }
+    } catch (error) {
+      setLoginError(error.message || 'Неверный ID или пароль');
+      if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('error');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await request('/api/admin/logout', {
+        method: 'POST',
+        headers: { 'x-admin-token': adminToken }
+      });
+    } catch (error) {
+      console.error('Ошибка при выходе:', error);
+    }
+    localStorage.removeItem('adminToken');
+    setAdminToken('');
+    setIsAuthenticated(false);
+    setLoginData({ userId: '', password: '' });
+  };
+
+  const handleAddProduct = async (e) => {
+    e.preventDefault();
+    if (mx?.HapticFeedback) mx.HapticFeedback.impactOccurred('medium');
+
+    try {
+      await request('/api/products', {
+        method: 'POST',
+        headers: { 'x-admin-token': adminToken },
+        body: JSON.stringify({
+          ...newProduct,
+          price: Number(newProduct.price)
+        })
+      });
+
+      if (onAddProduct) {
+        onAddProduct({
+          ...newProduct,
+          id: Date.now().toString(),
+          price: Number(newProduct.price)
+        });
+      }
+
+      setNewProduct({ title: '', description: '', price: '', categoryId: '', icon: '📦' });
+      setShowAddForm(false);
+      alert('✅ Товар добавлен!');
+    } catch (error) {
+      alert(' Ошибка добавления товара: ' + error.message);
+    }
+  };
+
+  const handleDeleteProduct = async (productId) => {
+    if (!confirm('Удалить этот товар?')) return;
+    if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('warning');
+
+    try {
+      await request(`/api/products/${productId}`, {
+        method: 'DELETE',
+        headers: { 'x-admin-token': adminToken }
+      });
+
+      if (onDeleteProduct) {
+        onDeleteProduct(productId);
+      }
+    } catch (error) {
+      alert('❌ Ошибка удаления: ' + error.message);
+    }
+  };
+
+  // Экран проверки токена
+  if (isCheckingToken) {
     return (
-        <div className="admin-container">
-            {onBack && <button className="back-button" onClick={onBack}>← Назад</button>}
-            <div className="admin-header">
-                <h2 className="admin-title">🛠️ Админ-панель</h2>
-                <button className="logout-btn" onClick={handleLogout}>Выйти</button>
+      <div className="admin-container loading-container">
+        <div className="loading-spinner"></div>
+        <p>Проверка авторизации...</p>
+      </div>
+    );
+  }
+
+  // Экран входа
+  if (!isAuthenticated) {
+    return (
+      <div className="admin-container login-page">
+        <button className="back-button" onClick={onBack}>← Назад в главное меню</button>
+        
+        <div className="login-card">
+          <div className="login-icon">🔐</div>
+          <h2 className="login-title">Вход в админ-панель</h2>
+          <p className="login-subtitle">Введите данные администратора для продолжения</p>
+          
+          <form onSubmit={handleLogin} className="login-form">
+            <div className="form-group">
+              <label className="form-label">ID пользователя</label>
+              <input
+                className="form-input"
+                type="text"
+                value={loginData.userId}
+                onChange={(e) => setLoginData({ ...loginData, userId: e.target.value })}
+                placeholder="Например: 12254301"
+                required
+                autoComplete="off"
+              />
             </div>
             
-            <div className="admin-tabs">
-                <button 
-                    className={`admin-tab ${activeTab === 'orders' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('orders')}
-                >
-                    📋 Заказы
-                </button>
-                <button 
-                    className={`admin-tab ${activeTab === 'list' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('list')}
-                >
-                    📦 Товары
-                </button>
-                <button 
-                    className={`admin-tab ${activeTab === 'promo' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('promo')}
-                >
-                     ️ Промокоды
-                </button>
-                <button 
-                    className={`admin-tab ${activeTab === 'add' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('add')}
-                >
-                    ➕ Добавить
-                </button>
-                <button 
-                    className={`admin-tab ${activeTab === 'features' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('features')}
-                >
-                    ⚙️ Функции
-                </button>
+            <div className="form-group">
+              <label className="form-label">Пароль</label>
+              <input
+                className="form-input"
+                type="password"
+                value={loginData.password}
+                onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
+                placeholder="Введите пароль"
+                required
+              />
+            </div>
+            
+            {loginError && <div className="error-message">⚠️ {loginError}</div>}
+            
+            <button type="submit" className="submit-btn" disabled={isLoading}>
+              {isLoading ? 'Проверка...' : 'Войти'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // Панель управления
+  return (
+    <div className="admin-container">
+      <div className="admin-header">
+        <button className="back-button" onClick={onBack}>← Назад</button>
+        <h2 className="admin-main-title">️ Панель управления</h2>
+        <button className="logout-btn" onClick={handleLogout}>Выйти</button>
+      </div>
+
+      {/* Вкладки навигации */}
+      <div className="admin-tabs">
+        <button 
+          className={`admin-tab ${activeTab === 'orders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('orders')}
+        >
+          📋 Заказы
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === 'products' ? 'active' : ''}`}
+          onClick={() => setActiveTab('products')}
+        >
+          📦 Товары
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === 'add' ? 'active' : ''}`}
+          onClick={() => { setActiveTab('add'); setShowAddForm(true); }}
+        >
+          ➕ Добавить
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === 'promo' ? 'active' : ''}`}
+          onClick={() => setActiveTab('promo')}
+        >
+          🎟️ Промокоды
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === 'statistics' ? 'active' : ''}`}
+          onClick={() => setActiveTab('statistics')}
+        >
+          📊 Статистика
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === 'features' ? 'active' : ''}`}
+          onClick={() => setActiveTab('features')}
+        >
+          ⚙️ Функции
+        </button>
+        <button 
+          className={`admin-tab ${activeTab === '1c' ? 'active' : ''}`}
+          onClick={() => setActiveTab('1c')}
+        >
+          🔄 1С
+        </button>
+      </div>
+
+      {/* Контент вкладок */}
+      <div className="admin-content">
+        {/* Заказы */}
+        {activeTab === 'orders' && <OrdersList token={adminToken} />}
+
+        {/* Товары */}
+        {activeTab === 'products' && (
+          <div className="admin-products-section">
+            <div className="section-header">
+              <h3 className="section-title">📦 Управление товарами</h3>
+              <button 
+                className="admin-btn-primary"
+                onClick={() => { setActiveTab('add'); setShowAddForm(true); }}
+              >
+                ➕ Добавить товар
+              </button>
             </div>
 
-            {activeTab === 'orders' && (
-                <AdminOrders adminToken={adminToken} />
-            )}
-
-            {activeTab === 'features' && (
-                <FeatureSettings />
-            )}
-
-            {activeTab === 'promo' && (
-                <PromoManager token={adminToken} />
-            )}
-
-            {activeTab === 'list' && (
-                <div className="admin-products-list">
-                    <p className="admin-subtitle">Всего товаров: {products.length}</p>
-                    {products.map(product => {
-                        const category = categories.find(c => c.id === product.categoryId);
-                        return (
-                            <div key={product.id} className="admin-product-card">
-                                <div className="admin-product-icon">
-                                    {product.icon || ''}
-                                </div>
-                                <div className="admin-product-info">
-                                    <div className="admin-product-title">{product.title}</div>
-                                    <div className="admin-product-meta">
-                                        <span className="admin-product-price">
-                                            {product.price.toLocaleString('ru-RU')} ₽
-                                        </span>
-                                        <span className="admin-product-category">
-                                            {category?.icon} {category?.title || '—'}
-                                        </span>
-                                    </div>
-                                </div>
-                                <button 
-                                    className="admin-delete-btn"
-                                    onClick={() => handleDelete(product.id)}
-                                    disabled={isLoading}
-                                >
-                                    ️
-                                </button>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
-
-            {activeTab === 'add' && (
-                <div className="admin-form">
-                    <div className="form-group">
-                        <label className="form-label">Название *</label>
-                        <input
-                            className="form-input"
-                            type="text"
-                            placeholder="Например: Атол Онлайн"
-                            value={newProduct.title}
-                            onChange={(e) => setNewProduct({...newProduct, title: e.target.value})}
-                        />
+            {products.length === 0 ? (
+              <div className="empty-state">
+                <span className="empty-icon">📦</span>
+                <p>Товары не найдены</p>
+              </div>
+            ) : (
+              <div className="admin-products-list">
+                {products.map(product => (
+                  <div key={product.id} className="admin-product-card">
+                    <div className="admin-product-icon">{product.icon || '📦'}</div>
+                    <div className="admin-product-info">
+                      <div className="admin-product-title">{product.title}</div>
+                      <div className="admin-product-meta">
+                        <span className="admin-product-price">
+                          {product.price.toLocaleString('ru-RU')} ₽
+                        </span>
+                        <span className="admin-product-category">
+                          {categories.find(c => c.id === product.categoryId)?.name || 'Без категории'}
+                        </span>
+                      </div>
                     </div>
-
-                    <div className="form-group">
-                        <label className="form-label">Цена (₽) *</label>
-                        <input
-                            className="form-input"
-                            type="number"
-                            placeholder="Например: 24900"
-                            value={newProduct.price}
-                            onChange={(e) => setNewProduct({...newProduct, price: e.target.value})}
-                        />
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label">Категория *</label>
-                        <select 
-                            className="form-select"
-                            value={newProduct.categoryId}
-                            onChange={(e) => setNewProduct({...newProduct, categoryId: e.target.value})}
-                        >
-                            {categories.map(cat => (
-                                <option key={cat.id} value={cat.id}>
-                                    {cat.icon} {cat.title}
-                                </option>
-                            ))}
-                        </select>
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label">Иконка (emoji)</label>
-                        <input
-                            className="form-input"
-                            type="text"
-                            placeholder="📦"
-                            value={newProduct.icon}
-                            onChange={(e) => setNewProduct({...newProduct, icon: e.target.value})}
-                            maxLength={2}
-                        />
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label">Краткое описание</label>
-                        <input
-                            className="form-input"
-                            type="text"
-                            placeholder="Фискальный регистратор"
-                            value={newProduct.description}
-                            onChange={(e) => setNewProduct({...newProduct, description: e.target.value})}
-                        />
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label">Полное описание</label>
-                        <textarea
-                            className="form-textarea"
-                            placeholder="Подробное описание товара..."
-                            value={newProduct.fullDescription}
-                            onChange={(e) => setNewProduct({...newProduct, fullDescription: e.target.value})}
-                            rows={4}
-                        />
-                    </div>
-
-                    <div className="form-group">
-                        <label className="form-label">URL картинки (необязательно)</label>
-                        <input
-                            className="form-input"
-                            type="url"
-                            placeholder="https://..."
-                            value={newProduct.image}
-                            onChange={(e) => setNewProduct({...newProduct, image: e.target.value})}
-                        />
-                    </div>
-
                     <button 
-                        className="submit-button" 
-                        onClick={handleAddProduct}
-                        disabled={isLoading}
+                      className="admin-delete-btn"
+                      onClick={() => handleDeleteProduct(product.id)}
+                      title="Удалить"
                     >
-                        {isLoading ? 'Добавление...' : '✅ Добавить товар'}
+                      🗑️
                     </button>
-                </div>
+                  </div>
+                ))}
+              </div>
             )}
-        </div>
-    );
+          </div>
+        )}
+
+        {/* Добавить товар */}
+        {activeTab === 'add' && showAddForm && (
+          <div className="admin-form-section">
+            <h3 className="section-title">➕ Добавить новый товар</h3>
+            
+            <form onSubmit={handleAddProduct} className="admin-form">
+              <div className="form-group">
+                <label className="form-label">Название товара *</label>
+                <input
+                  className="form-input"
+                  type="text"
+                  value={newProduct.title}
+                  onChange={(e) => setNewProduct({ ...newProduct, title: e.target.value })}
+                  placeholder="Например: Атол Онлайн"
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Описание</label>
+                <textarea
+                  className="form-textarea"
+                  value={newProduct.description}
+                  onChange={(e) => setNewProduct({ ...newProduct, description: e.target.value })}
+                  placeholder="Краткое описание товара"
+                  rows="3"
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Цена (₽) *</label>
+                <input
+                  className="form-input"
+                  type="number"
+                  value={newProduct.price}
+                  onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
+                  placeholder="24900"
+                  min="0"
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Категория *</label>
+                <select
+                  className="form-select"
+                  value={newProduct.categoryId}
+                  onChange={(e) => setNewProduct({ ...newProduct, categoryId: e.target.value })}
+                  required
+                >
+                  <option value="">Выберите категорию</option>
+                  {categories.map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Иконка (эмодзи)</label>
+                <input
+                  className="form-input"
+                  type="text"
+                  value={newProduct.icon}
+                  onChange={(e) => setNewProduct({ ...newProduct, icon: e.target.value })}
+                  placeholder="📦"
+                  maxLength="2"
+                />
+              </div>
+
+              <div className="form-actions">
+                <button 
+                  type="button" 
+                  className="admin-btn-secondary"
+                  onClick={() => { setShowAddForm(false); setActiveTab('products'); }}
+                >
+                  Отмена
+                </button>
+                <button type="submit" className="admin-btn-primary">
+                  ✅ Добавить товар
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* Промокоды */}
+        {activeTab === 'promo' && <PromoManager token={adminToken} />}
+
+        {/* Статистика */}
+        {activeTab === 'statistics' && <Statistics token={adminToken} />}
+
+        {/* Бизнес-функции */}
+        {activeTab === 'features' && <FeatureSettings />}
+
+        {/* Интеграция с 1С */}
+        {activeTab === '1c' && <Integration1C token={adminToken} />}
+      </div>
+    </div>
+  );
 };
 
 export default Admin;
