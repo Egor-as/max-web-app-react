@@ -1,185 +1,167 @@
 import React, { useState, useEffect } from 'react';
 import './Account.css';
+import { useApi } from '../../hooks/useApi';
 import { useMax } from '../../hooks/useMax';
 
-const Account = ({ orders, onBack }) => {
-    const { mx } = useMax();
-    const [phone, setPhone] = useState('');
-    const [isLoggedIn, setIsLoggedIn] = useState(false);
-    const [userOrders, setUserOrders] = useState([]);
+const Account = ({ onBack }) => {
+  const { request } = useApi();
+  const { mx } = useMax();
+  
+  const [inn, setInn] = useState('');
+  const [loyalty, setLoyalty] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-    // Проверяем, не вошёл ли пользователь ранее
-    useEffect(() => {
-        const savedPhone = localStorage.getItem('currentUserPhone');
-        if (savedPhone) {
-            setPhone(savedPhone);
-            setIsLoggedIn(true);
-            filterOrdersByPhone(savedPhone);
-        }
-    }, [orders]);
+  const loadData = async (innValue) => {
+    setIsLoading(true);
+    setError('');
+    try {
+      // 1. Загружаем данные лояльности по ИНН
+      const loyaltyRes = await request(`/api/admin/loyalty/${innValue}`);
+      if (loyaltyRes && loyaltyRes.loyalty) {
+        setLoyalty(loyaltyRes.loyalty);
+      }
 
-    const filterOrdersByPhone = (phoneNumber) => {
-        const filtered = orders.filter(o => o.phone === phoneNumber);
-        setUserOrders(filtered);
-    };
-
-    const handleLogin = () => {
-        if (phone.trim().length < 5) {
-            if (mx?.showAlert) {
-                mx.showAlert({ message: 'Введите корректный номер телефона' });
-            } else {
-                alert('Введите корректный номер телефона');
-            }
-            return;
-        }
-
-        localStorage.setItem('currentUserPhone', phone.trim());
-        setIsLoggedIn(true);
-        filterOrdersByPhone(phone.trim());
-
-        if (mx?.HapticFeedback) mx.HapticFeedback.notificationOccurred('success');
-    };
-
-    const handleLogout = () => {
-        localStorage.removeItem('currentUserPhone');
-        setIsLoggedIn(false);
-        setPhone('');
-        setUserOrders([]);
-    };
-
-    const formatDate = (dateStr) => {
-        if (!dateStr) return '—';
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('ru-RU');
-    };
-
-    const getLicenseStatus = (order) => {
-        // Имитация: лицензии действуют 1 год с момента покупки
-        if (!order.createdAt) return { status: 'unknown', text: '—', color: '#636366' };
-        
-        const startDate = new Date(order.createdAt);
-        const endDate = new Date(startDate);
-        endDate.setFullYear(endDate.getFullYear() + 1);
-        const now = new Date();
-        const daysLeft = Math.ceil((endDate - now) / (1000 * 60 * 60 * 24));
-
-        if (daysLeft < 0) {
-            return { status: 'expired', text: 'Истекла', color: '#ff3b30' };
-        } else if (daysLeft < 30) {
-            return { status: 'expiring', text: `Осталось ${daysLeft} дн.`, color: '#ff9500' };
-        } else {
-            return { status: 'active', text: `Активна (${daysLeft} дн.)`, color: '#34c759' };
-        }
-    };
-
-    // ============================================
-    // ЭКРАН ВХОДА ПО ТЕЛЕФОНУ
-    // ============================================
-    if (!isLoggedIn) {
-        return (
-            <div className="account-container">
-                {onBack && (
-                    <button className="back-button" onClick={onBack}>← Назад</button>
-                )}
-                
-                <div className="account-login">
-                    <div className="login-icon">👤</div>
-                    <h2 className="login-title">Личный кабинет</h2>
-                    <p className="login-subtitle">
-                        Введите номер телефона, который вы указывали при оформлении заказа
-                    </p>
-                    
-                    <div className="form-group">
-                        <label className="form-label">Номер телефона</label>
-                        <input
-                            className="form-input"
-                            type="tel"
-                            placeholder="+7 (___) ___-__-__"
-                            value={phone}
-                            onChange={(e) => setPhone(e.target.value)}
-                        />
-                    </div>
-                    
-                    <button className="submit-button" onClick={handleLogin}>
-                        Войти
-                    </button>
-                </div>
-            </div>
-        );
+      // 2. Загружаем заказы (бэкенд должен уметь искать по ИНН, либо мы фильтруем на клиенте)
+      // Для простоты пока используем тот же эндпоинт, если он адаптирован, или покажем данные из loyalty.orders
+      if (loyaltyRes && loyaltyRes.loyalty && loyaltyRes.loyalty.orders) {
+        setOrders(loyaltyRes.loyalty.orders);
+      } else {
+        setOrders([]);
+      }
+    } catch (err) {
+      console.error('Ошибка загрузки данных:', err);
+      setError('Не удалось загрузить данные. Проверьте корректность ИНН.');
+      setOrders([]);
+      setLoyalty(null);
+    } finally {
+      setIsLoading(false);
     }
+  };
 
-    // ============================================
-    // ЭКРАН ЛИЧНОГО КАБИНЕТА
-    // ============================================
-    return (
-        <div className="account-container">
-            {onBack && (
-                <button className="back-button" onClick={onBack}>← Назад</button>
-            )}
+  const handleCheck = () => {
+    const cleanInn = inn.replace(/\D/g, '');
+    if (cleanInn.length !== 10 && cleanInn.length !== 12) {
+      setError('Введите корректный ИНН (10 или 12 цифр)');
+      return;
+    }
+    loadData(cleanInn);
+  };
 
-            <div className="account-header">
-                <div className="account-avatar">👤</div>
-                <div className="account-info">
-                    <h2 className="account-title">Мои покупки</h2>
-                    <p className="account-phone">{phone}</p>
-                </div>
-                <button className="logout-btn" onClick={handleLogout}>
-                    Выйти
-                </button>
-            </div>
+  const getLevelInfo = (level) => {
+    const levels = {
+      bronze: { name: 'Бронзовый', color: '#CD7F32', emoji: '🥉', next: 'Серебряный' },
+      silver: { name: 'Серебряный', color: '#C0C0C0', emoji: '🥈', next: 'Золотой' },
+      gold: { name: 'Золотой', color: '#FFD700', emoji: '🥇', next: 'Платиновый' },
+      platinum: { name: 'Платиновый', color: '#E5E4E2', emoji: '💎', next: null }
+    };
+    return levels[level] || levels.bronze;
+  };
 
-            {userOrders.length === 0 ? (
-                <div className="empty-state">
-                    <div className="empty-icon">📦</div>
-                    <h3>Пока нет покупок</h3>
-                    <p>Ваши заказы появятся здесь после оформления</p>
-                </div>
-            ) : (
-                <div className="orders-list">
-                    <h3 className="section-title">История заказов ({userOrders.length})</h3>
-                    
-                    {userOrders.map(order => {
-                        const licenseStatus = getLicenseStatus(order);
-                        
-                        return (
-                            <div key={order.id} className="order-card">
-                                <div className="order-header">
-                                    <span className="order-number">{order.orderNumber}</span>
-                                    <span className="order-status" style={{ color: licenseStatus.color }}>
-                                        {licenseStatus.text}
-                                    </span>
-                                </div>
-                                
-                                <div className="order-date">
-                                    📅 {formatDate(order.createdAt)}
-                                </div>
-                                
-                                <div className="order-items">
-                                    {order.items?.map((item, idx) => (
-                                        <div key={idx} className="order-item-row">
-                                            <span className="item-title">{item.title}</span>
-                                            <span className="item-qty">× {item.quantity}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                                
-                                <div className="order-footer">
-                                    <span className="order-total">
-                                        💰 {order.totalPrice?.toLocaleString('ru-RU')} ₽
-                                    </span>
-                                    <span className="order-payment">
-                                        {order.paymentMethod === 'card' && '💳'}
-                                        {order.paymentMethod === 'sbp' && '⚡'}
-                                        {order.paymentMethod === 'cash' && '💵'}
-                                    </span>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            )}
+  return (
+    <div className="account-container">
+      <button className="back-button" onClick={onBack}>← Назад</button>
+      <h2 className="account-title">👤 Личный кабинет</h2>
+
+      <div className="loyalty-check-section">
+        <h3 className="section-title">🎯 Программа лояльности</h3>
+        <p className="section-description">
+          Введите ИНН вашей организации или ИП, чтобы узнать уровень корпоративной скидки и историю заказов
+        </p>
+        
+        <div className="loyalty-input-group">
+          <input
+            className="form-input"
+            type="text"
+            placeholder="10 или 12 цифр"
+            value={inn}
+            onChange={(e) => {
+              const onlyNumbers = e.target.value.replace(/\D/g, '').slice(0, 12);
+              setInn(onlyNumbers);
+            }}
+            maxLength={12}
+          />
+          <button 
+            className="loyalty-check-btn"
+            onClick={handleCheck}
+            disabled={isLoading || inn.replace(/\D/g, '').length < 10}
+          >
+            {isLoading ? 'Загрузка...' : 'Проверить'}
+          </button>
         </div>
-    );
+
+        {error && <div className="error-message">⚠️ {error}</div>}
+
+        {/* Карточка лояльности */}
+        {loyalty && (
+          <div className="loyalty-card">
+            {(() => {
+              const levelInfo = getLevelInfo(loyalty.level);
+              return (
+                <>
+                  <div className="loyalty-header" style={{ background: `linear-gradient(135deg, ${levelInfo.color} 0%, ${levelInfo.color}dd 100%)` }}>
+                    <div className="loyalty-emoji">{levelInfo.emoji}</div>
+                    <div className="loyalty-level-info">
+                      <div className="loyalty-level-name">{levelInfo.name} уровень</div>
+                      <div className="loyalty-discount">Корпоративная скидка: {loyalty.discount}%</div>
+                    </div>
+                  </div>
+
+                  <div className="loyalty-stats">
+                    <div className="loyalty-stat">
+                      <div className="stat-label">Всего заказов</div>
+                      <div className="stat-value">{loyalty.ordersCount}</div>
+                    </div>
+                    <div className="loyalty-stat">
+                      <div className="stat-label">Потрачено</div>
+                      <div className="stat-value">{loyalty.totalSpent.toLocaleString('ru-RU')} ₽</div>
+                    </div>
+                  </div>
+
+                  {loyalty.nextLevel && (
+                    <div className="loyalty-progress">
+                      <div className="progress-header">
+                        <span>До уровня "{getLevelInfo(loyalty.nextLevel).name}"</span>
+                        <span>{loyalty.progressToNext.toFixed(0)}%</span>
+                      </div>
+                      <div className="progress-bar">
+                        <div className="progress-fill" style={{ width: `${loyalty.progressToNext}%` }} />
+                      </div>
+                      <div className="progress-hint">
+                        Осталось потратить: {(loyalty.nextLevelThreshold - loyalty.totalSpent).toLocaleString('ru-RU')} ₽
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
+        )}
+
+        {/* История заказов */}
+        {Array.isArray(orders) && orders.length > 0 && (
+          <div className="loyalty-orders">
+            <h4 className="orders-title">📋 История заказов организации</h4>
+            {orders.map(order => (
+              <div key={order.orderNumber} className="loyalty-order-item">
+                <div className="order-info">
+                  <span className="order-number">{order.orderNumber}</span>
+                  <span className="order-date">{new Date(order.date).toLocaleDateString('ru-RU')}</span>
+                </div>
+                <div className="order-total">
+                  {order.total ? order.total.toLocaleString('ru-RU') : 0} ₽
+                  <span className={`order-status status-${order.status}`}>
+                    {order.status === 'new' ? 'Новый' : order.status === 'delivered' ? 'Доставлен' : order.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 };
 
 export default Account;

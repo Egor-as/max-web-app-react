@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './Form.css';
 import { useMax } from '../../hooks/useMax';
 import { useApi } from '../../hooks/useApi';
@@ -29,6 +29,11 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
     const [isCheckingPromo, setIsCheckingPromo] = useState(false);
     const [appliedPromo, setAppliedPromo] = useState(null);
 
+    // 🔥 Состояния для корпоративной лояльности (по ИНН)
+    const [loyaltyDiscount, setLoyaltyDiscount] = useState(0);
+    const [loyaltyLevel, setLoyaltyLevel] = useState(null);
+    const [isCheckingLoyalty, setIsCheckingLoyalty] = useState(false);
+
     const { suggestions: citySuggestions, isEnabled: isDadataEnabled } = useDadata(delivery.country);
     const { suggestions: addressSuggestions } = useDadata(delivery.street);
 
@@ -41,10 +46,44 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
         delivery.phone.trim().length >= 10 &&
         isValidInn(delivery.inn);
 
-    // 🔥 Подсчёт суммы с учётом скидки
+    // 🔥 Подсчёт суммы с учётом всех скидок
     const originalTotalPrice = cartItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-    const totalPrice = Math.max(0, originalTotalPrice - promoDiscount);
+    const totalPrice = Math.max(0, originalTotalPrice - promoDiscount - loyaltyDiscount);
     const totalItems = cartItems.reduce((sum, item) => sum + item.quantity, 0);
+
+    // 🔥 Проверка корпоративной лояльности по ИНН
+    const checkLoyalty = async (innValue) => {
+        if (!innValue || innValue.length < 10) {
+            setLoyaltyDiscount(0);
+            setLoyaltyLevel(null);
+            return;
+        }
+        setIsCheckingLoyalty(true);
+        try {
+            const result = await request('/api/loyalty/check', {
+                method: 'POST',
+                body: JSON.stringify({ inn: innValue, orderTotal: originalTotalPrice })
+            });
+            if (result.applied) {
+                setLoyaltyDiscount(result.discountAmount);
+                setLoyaltyLevel(result.level);
+            } else {
+                setLoyaltyDiscount(0);
+                setLoyaltyLevel(null);
+            }
+        } catch (error) {
+            console.error('Ошибка проверки лояльности:', error);
+        } finally {
+            setIsCheckingLoyalty(false);
+        }
+    };
+
+    // Автоматически проверяем лояльность при переходе на шаг оформления или при изменении валидного ИНН
+    useEffect(() => {
+        if (step === 'checkout' && isValidInn(delivery.inn)) {
+            checkLoyalty(delivery.inn);
+        }
+    }, [step, delivery.inn, originalTotalPrice]);
 
     const updateQuantity = (product, delta) => {
         if (mx?.HapticFeedback) mx.HapticFeedback.impactOccurred('light');
@@ -85,7 +124,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                 body: JSON.stringify({
                     code: promoCode.trim(),
                     orderTotal: originalTotalPrice,
-                    phone: delivery.phone
+                    phone: delivery.phone // Промокоды могут проверяться по телефону или быть универсальными
                 })
             });
 
@@ -141,7 +180,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                 const fakeOrder = {
                     orderNumber: `ORD-DEV-${Date.now().toString(36).toUpperCase()}`,
                     totalPrice: totalPrice,
-                    discountAmount: promoDiscount
+                    discountAmount: promoDiscount + loyaltyDiscount
                 };
                 setOrderSuccess(fakeOrder);
                 setStep('success');
@@ -158,7 +197,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                         street: delivery.street
                     },
                     phone: delivery.phone,
-                    inn: delivery.inn,
+                    inn: delivery.inn, // 🔥 ИНН передаётся на сервер для привязки лояльности
                     payment: { method: paymentMethod },
                     promoCode: appliedPromo?.code || null
                 };
@@ -204,7 +243,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                 </p>
                 {orderSuccess.discountAmount > 0 && (
                     <p className="success-discount">
-                        💰 Ваша скидка: <strong>{orderSuccess.discountAmount.toLocaleString('ru-RU')} ₽</strong>
+                        💰 Ваша общая скидка: <strong>{orderSuccess.discountAmount.toLocaleString('ru-RU')} ₽</strong>
                     </p>
                 )}
                 <p className="success-hint">
@@ -239,7 +278,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
     }
 
     // ==========================================
-    // ШАГ 2: ОФОРМЛЕНИЕ ЗАКАЗА (с промокодом)
+    // ШАГ 2: ОФОРМЛЕНИЕ ЗАКАЗА
     // ==========================================
     if (step === 'checkout') {
         return (
@@ -252,7 +291,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
 
                 {/* Адрес доставки (только для просмотра) */}
                 <div className="delivery-summary">
-                    <h3 className="section-title"> Адрес доставки</h3>
+                    <h3 className="section-title">📍 Адрес доставки</h3>
                     <div className="delivery-info">
                         <div className="delivery-row">
                             <span className="delivery-label">Город:</span>
@@ -272,7 +311,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                         </div>
                     </div>
                     <button className="edit-delivery-btn" onClick={() => setStep('delivery')}>
-                        ️ Изменить
+                        ✏️ Изменить
                     </button>
                 </div>
 
@@ -364,12 +403,22 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                         <span>Товары ({totalItems} шт.)</span>
                         <span>{originalTotalPrice.toLocaleString('ru-RU')} ₽</span>
                     </div>
+                    
+                    {/* 🔥 Отображение корпоративной скидки по ИНН */}
+                    {loyaltyDiscount > 0 && (
+                        <div className="total-row discount-row">
+                            <span>🏢 Корпоративная скидка ({loyaltyLevel})</span>
+                            <span className="discount-value">−{loyaltyDiscount.toLocaleString('ru-RU')} ₽</span>
+                        </div>
+                    )}
+                    
                     {promoDiscount > 0 && (
                         <div className="total-row discount-row">
-                            <span>Скидка по промокоду</span>
+                            <span>🎟️ Скидка по промокоду</span>
                             <span className="discount-value">−{promoDiscount.toLocaleString('ru-RU')} ₽</span>
                         </div>
                     )}
+                    
                     <div className="total-row">
                         <span>Доставка</span>
                         <span className="free-delivery">Бесплатно</span>
@@ -407,7 +456,7 @@ const Form = ({ cartItems, setCartItems, onBack }) => {
                 <button
                     className="submit-order-btn"
                     onClick={handleOrderSubmit}
-                    disabled={cartItems.length === 0}
+                    disabled={cartItems.length === 0 || isCheckingLoyalty}
                 >
                     {isDevMode
                         ? `Оплатить ${totalPrice.toLocaleString('ru-RU')} ₽ (тест)`

@@ -142,18 +142,20 @@ const OrdersList = ({ token }) => {
               <span className="info-value">{selectedOrder.promoCode}</span>
             </div>
           )}
-          {selectedOrder.discountAmount > 0 && (
+          {/* 🔥 ИСПРАВЛЕНО: защита от null */}
+          {Number(selectedOrder.discountAmount || 0) > 0 && (
             <div className="info-row">
               <span className="info-label">Скидка:</span>
               <span className="info-value" style={{ color: '#34C759' }}>
-                −{selectedOrder.discountAmount.toLocaleString('ru-RU')} ₽
+                −{Number(selectedOrder.discountAmount || 0).toLocaleString('ru-RU')} ₽
               </span>
             </div>
           )}
           <div className="info-row total">
             <span className="info-label">Сумма:</span>
             <span className="info-value price">
-              {selectedOrder.totalPrice.toLocaleString('ru-RU')} ₽
+              {/* 🔥 ИСПРАВЛЕНО: защита от null */}
+              {Number(selectedOrder.totalPrice || 0).toLocaleString('ru-RU')} ₽
             </span>
           </div>
         </div>
@@ -165,7 +167,8 @@ const OrdersList = ({ token }) => {
               <span className="item-title">{item.productTitle}</span>
               <span className="item-quantity">× {item.quantity}</span>
               <span className="item-price">
-                {(item.price * item.quantity).toLocaleString('ru-RU')} ₽
+                {/* 🔥 ИСПРАВЛЕНО: защита от null в price и quantity */}
+                {Number((item.price || 0) * (item.quantity || 0)).toLocaleString('ru-RU')} ₽
               </span>
             </div>
           ))}
@@ -260,7 +263,8 @@ const OrdersList = ({ token }) => {
                   </div>
                 </div>
                 <div className="order-total">
-                  {order.totalPrice.toLocaleString('ru-RU')} ₽
+                  {/* 🔥 ИСПРАВЛЕНО: защита от null */}
+                  {Number(order.totalPrice || 0).toLocaleString('ru-RU')} ₽
                 </div>
               </div>
               <div className="order-items-preview">

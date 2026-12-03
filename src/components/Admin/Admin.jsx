@@ -21,17 +21,21 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
   const [loginError, setLoginError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // Состояния для управления товарами
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  
   const [newProduct, setNewProduct] = useState({
     title: '',
     description: '',
     price: '',
     categoryId: '',
-    icon: '📦'
+    icon: '📦',
+    photoFiles: [], // 🔥 Теперь массив файлов
+    existingPhotos: [] // 🔥 Существующие фото при редактировании
   });
 
-  // Проверка токена при загрузке
+  const safeCategories = Array.isArray(categories) ? categories : [];
+
   useEffect(() => {
     const savedToken = localStorage.getItem('adminToken');
     if (savedToken) {
@@ -97,33 +101,65 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
     setLoginData({ userId: '', password: '' });
   };
 
-  const handleAddProduct = async (e) => {
+  // 🔥 ОБНОВЛЕННАЯ ФУНКЦИЯ СОХРАНЕНИЯ (поддержка множественных фото)
+  const handleSaveProduct = async (e) => {
     e.preventDefault();
     if (mx?.HapticFeedback) mx.HapticFeedback.impactOccurred('medium');
 
     try {
-      await request('/api/products', {
-        method: 'POST',
-        headers: { 'x-admin-token': adminToken },
-        body: JSON.stringify({
-          ...newProduct,
-          price: Number(newProduct.price)
-        })
-      });
-
-      if (onAddProduct) {
-        onAddProduct({
-          ...newProduct,
-          id: Date.now().toString(),
-          price: Number(newProduct.price)
+      const formData = new FormData();
+      formData.append('title', newProduct.title);
+      formData.append('description', newProduct.description);
+      formData.append('price', Number(newProduct.price));
+      formData.append('categoryId', newProduct.categoryId);
+      formData.append('icon', newProduct.icon);
+      
+      // 🔥 Добавляем ВСЕ новые фото с одинаковым именем 'photos'
+      if (newProduct.photoFiles && newProduct.photoFiles.length > 0) {
+        newProduct.photoFiles.forEach(file => {
+          formData.append('photos', file);
         });
       }
 
-      setNewProduct({ title: '', description: '', price: '', categoryId: '', icon: '📦' });
-      setShowAddForm(false);
-      alert('✅ Товар добавлен!');
+      let result;
+      if (editingId) {
+        result = await request(`/api/products/${editingId}`, {
+          method: 'PUT',
+          headers: { 'x-admin-token': adminToken },
+          body: formData
+        });
+        
+        alert('✅ Товар успешно обновлен!');
+        
+        setNewProduct({ title: '', description: '', price: '', categoryId: '', icon: '📦', photoFiles: [], existingPhotos: [] });
+        setEditingId(null);
+        setShowAddForm(false);
+        setActiveTab('products');
+        
+        window.location.reload(); 
+        
+      } else {
+        result = await request('/api/products', {
+          method: 'POST',
+          headers: { 'x-admin-token': adminToken },
+          body: formData
+        });
+
+        if (onAddProduct) {
+          onAddProduct({
+            ...newProduct,
+            id: result?.product?.id || result?.id || Date.now().toString(),
+            price: Number(newProduct.price)
+          });
+        }
+
+        setNewProduct({ title: '', description: '', price: '', categoryId: '', icon: '📦', photoFiles: [], existingPhotos: [] });
+        setShowAddForm(false);
+        setActiveTab('products');
+        alert('✅ Товар успешно добавлен!');
+      }
     } catch (error) {
-      alert(' Ошибка добавления товара: ' + error.message);
+      alert('❌ Ошибка сохранения товара: ' + error.message);
     }
   };
 
@@ -145,7 +181,6 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
     }
   };
 
-  // Экран проверки токена
   if (isCheckingToken) {
     return (
       <div className="admin-container loading-container">
@@ -155,7 +190,6 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
     );
   }
 
-  // Экран входа
   if (!isAuthenticated) {
     return (
       <div className="admin-container login-page">
@@ -174,7 +208,7 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
                 type="text"
                 value={loginData.userId}
                 onChange={(e) => setLoginData({ ...loginData, userId: e.target.value })}
-                placeholder="Например: 12254301"
+                placeholder="Например: 12345678"
                 required
                 autoComplete="off"
               />
@@ -203,77 +237,32 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
     );
   }
 
-  // Панель управления
   return (
     <div className="admin-container">
       <div className="admin-header">
         <button className="back-button" onClick={onBack}>← Назад</button>
-        <h2 className="admin-main-title">️ Панель управления</h2>
+        <h2 className="admin-main-title">⚙️ Панель управления</h2>
         <button className="logout-btn" onClick={handleLogout}>Выйти</button>
       </div>
 
-      {/* Вкладки навигации */}
       <div className="admin-tabs">
-        <button 
-          className={`admin-tab ${activeTab === 'orders' ? 'active' : ''}`}
-          onClick={() => setActiveTab('orders')}
-        >
-          📋 Заказы
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === 'products' ? 'active' : ''}`}
-          onClick={() => setActiveTab('products')}
-        >
-          📦 Товары
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === 'add' ? 'active' : ''}`}
-          onClick={() => { setActiveTab('add'); setShowAddForm(true); }}
-        >
-          ➕ Добавить
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === 'promo' ? 'active' : ''}`}
-          onClick={() => setActiveTab('promo')}
-        >
-          🎟️ Промокоды
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === 'statistics' ? 'active' : ''}`}
-          onClick={() => setActiveTab('statistics')}
-        >
-          📊 Статистика
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === 'features' ? 'active' : ''}`}
-          onClick={() => setActiveTab('features')}
-        >
-          ⚙️ Функции
-        </button>
-        <button 
-          className={`admin-tab ${activeTab === '1c' ? 'active' : ''}`}
-          onClick={() => setActiveTab('1c')}
-        >
-          🔄 1С
-        </button>
+        <button className={`admin-tab ${activeTab === 'orders' ? 'active' : ''}`} onClick={() => setActiveTab('orders')}>📋 Заказы</button>
+        <button className={`admin-tab ${activeTab === 'products' ? 'active' : ''}`} onClick={() => setActiveTab('products')}>📦 Товары</button>
+        <button className={`admin-tab ${activeTab === 'add' ? 'active' : ''}`} onClick={() => { setActiveTab('add'); setShowAddForm(true); }}>➕ Добавить</button>
+        <button className={`admin-tab ${activeTab === 'promo' ? 'active' : ''}`} onClick={() => setActiveTab('promo')}>🎟️ Промокоды</button>
+        <button className={`admin-tab ${activeTab === 'statistics' ? 'active' : ''}`} onClick={() => setActiveTab('statistics')}>📊 Статистика</button>
+        <button className={`admin-tab ${activeTab === 'features' ? 'active' : ''}`} onClick={() => setActiveTab('features')}>⚙️ Функции</button>
+        <button className={`admin-tab ${activeTab === '1c' ? 'active' : ''}`} onClick={() => setActiveTab('1c')}>🔄 1С</button>
       </div>
 
-      {/* Контент вкладок */}
       <div className="admin-content">
-        {/* Заказы */}
         {activeTab === 'orders' && <OrdersList token={adminToken} />}
 
-        {/* Товары */}
         {activeTab === 'products' && (
           <div className="admin-products-section">
             <div className="section-header">
               <h3 className="section-title">📦 Управление товарами</h3>
-              <button 
-                className="admin-btn-primary"
-                onClick={() => { setActiveTab('add'); setShowAddForm(true); }}
-              >
-                ➕ Добавить товар
-              </button>
+              <button className="admin-btn-primary" onClick={() => { setActiveTab('add'); setShowAddForm(true); }}>➕ Добавить товар</button>
             </div>
 
             {products.length === 0 ? (
@@ -285,25 +274,62 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
               <div className="admin-products-list">
                 {products.map(product => (
                   <div key={product.id} className="admin-product-card">
-                    <div className="admin-product-icon">{product.icon || '📦'}</div>
+                    <div className="admin-product-icon">
+                      {(product.photo || product.image) ? (
+                        <img 
+                          src={product.photo ? `http://10.100.1.70:8000${product.photo}` : product.image}
+                          alt={product.title} 
+                          style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '8px' }} 
+                        />
+                      ) : (
+                        product.icon || '📦'
+                      )}
+                    </div>
+                    
                     <div className="admin-product-info">
                       <div className="admin-product-title">{product.title}</div>
                       <div className="admin-product-meta">
-                        <span className="admin-product-price">
-                          {product.price.toLocaleString('ru-RU')} ₽
-                        </span>
+                        <span className="admin-product-price">{Number(product.price).toLocaleString('ru-RU')} ₽</span>
                         <span className="admin-product-category">
-                          {categories.find(c => c.id === product.categoryId)?.name || 'Без категории'}
+                          {safeCategories.find(c => c.id === product.categoryId)?.title || 'Без категории'}
                         </span>
+                        {product.photos && product.photos.length > 1 && (
+                          <span style={{ fontSize: '0.8em', color: '#666', marginLeft: '10px' }}>
+                            📸 {product.photos.length} фото
+                          </span>
+                        )}
                       </div>
                     </div>
-                    <button 
-                      className="admin-delete-btn"
-                      onClick={() => handleDeleteProduct(product.id)}
-                      title="Удалить"
-                    >
-                      🗑️
-                    </button>
+                    <div style={{ display: 'flex' }}>
+                      <button 
+                        className="admin-edit-btn"
+                        onClick={() => {
+                          setNewProduct({ 
+                            title: product.title, 
+                            description: product.description, 
+                            price: product.price, 
+                            categoryId: product.categoryId, 
+                            icon: product.icon || '📦',
+                            photoFiles: [],
+                            existingPhotos: product.photos || (product.photo ? [product.photo] : [])
+                          });
+                          setEditingId(product.id);
+                          setShowAddForm(true);
+                          setActiveTab('add');
+                        }}
+                        title="Редактировать"
+                        style={{ marginRight: '10px', background: '#4facfe', color: 'white', border: 'none', borderRadius: '5px', padding: '5px 10px', cursor: 'pointer' }}
+                      >
+                        ✏️
+                      </button>
+                      <button 
+                        className="admin-delete-btn"
+                        onClick={() => handleDeleteProduct(product.id)}
+                        title="Удалить"
+                      >
+                        🗑️
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -311,12 +337,13 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
           </div>
         )}
 
-        {/* Добавить товар */}
         {activeTab === 'add' && showAddForm && (
           <div className="admin-form-section">
-            <h3 className="section-title">➕ Добавить новый товар</h3>
+            <h3 className="section-title">
+              {editingId ? '✏️ Редактировать товар' : '➕ Добавить новый товар'}
+            </h3>
             
-            <form onSubmit={handleAddProduct} className="admin-form">
+            <form onSubmit={handleSaveProduct} className="admin-form">
               <div className="form-group">
                 <label className="form-label">Название товара *</label>
                 <input
@@ -362,8 +389,8 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
                   required
                 >
                   <option value="">Выберите категорию</option>
-                  {categories.map(cat => (
-                    <option key={cat.id} value={cat.id}>{cat.name}</option>
+                  {safeCategories.map(cat => (
+                    <option key={cat.id} value={cat.id}>{cat.title}</option>
                   ))}
                 </select>
               </div>
@@ -380,32 +407,64 @@ const Admin = ({ onBack, products, categories, onAddProduct, onDeleteProduct }) 
                 />
               </div>
 
+              {/* 🔥 НОВОЕ: Загрузка НЕСКОЛЬКИХ фотографий */}
+              <div className="form-group">
+                <label className="form-label">Фотографии товара (до 10 штук)</label>
+                <input
+                  className="form-input"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => setNewProduct({ ...newProduct, photoFiles: Array.from(e.target.files) })}
+                />
+                {newProduct.photoFiles && newProduct.photoFiles.length > 0 && (
+                  <p style={{ fontSize: '0.9em', color: 'green', marginTop: '5px' }}>
+                    Выбрано новых фото: {newProduct.photoFiles.length}
+                  </p>
+                )}
+                
+                {/* Показываем существующие фото при редактировании */}
+                {editingId && newProduct.existingPhotos && newProduct.existingPhotos.length > 0 && (
+                  <div style={{ marginTop: '10px' }}>
+                    <p style={{ fontSize: '0.9em', color: '#666' }}>Существующие фото (будут заменены, если загрузите новые):</p>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '5px' }}>
+                      {newProduct.existingPhotos.map((photo, idx) => (
+                        <img 
+                          key={idx}
+                          src={`http://10.100.1.70:8000${photo}`}
+                          alt={`Фото ${idx + 1}`}
+                          style={{ width: '80px', height: '80px', objectFit: 'cover', borderRadius: '8px', border: '2px solid #ddd' }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="form-actions">
                 <button 
                   type="button" 
                   className="admin-btn-secondary"
-                  onClick={() => { setShowAddForm(false); setActiveTab('products'); }}
+                  onClick={() => { 
+                    setShowAddForm(false); 
+                    setEditingId(null);
+                    setNewProduct({ title: '', description: '', price: '', categoryId: '', icon: '📦', photoFiles: [], existingPhotos: [] });
+                    setActiveTab('products'); 
+                  }}
                 >
                   Отмена
                 </button>
                 <button type="submit" className="admin-btn-primary">
-                  ✅ Добавить товар
+                  {editingId ? '💾 Сохранить изменения' : '✅ Добавить товар'}
                 </button>
               </div>
             </form>
           </div>
         )}
 
-        {/* Промокоды */}
         {activeTab === 'promo' && <PromoManager token={adminToken} />}
-
-        {/* Статистика */}
         {activeTab === 'statistics' && <Statistics token={adminToken} />}
-
-        {/* Бизнес-функции */}
         {activeTab === 'features' && <FeatureSettings />}
-
-        {/* Интеграция с 1С */}
         {activeTab === '1c' && <Integration1C token={adminToken} />}
       </div>
     </div>

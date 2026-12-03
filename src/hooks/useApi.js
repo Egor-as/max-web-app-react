@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 
-// 🔥 АДРЕС СЕРВЕРА (из LocalTunnel)
-const API_BASE_URL = 'http://localhost:8000';
+// 🔥 ЖЕСТКО ЗАДАЕМ ПРАВИЛЬНЫЙ АДРЕС СЕРВЕРА
+const API_BASE_URL = 'https://everestshop.duckdns.org';
 
 export function useApi() {
   const [loading, setLoading] = useState(false);
@@ -12,14 +12,24 @@ export function useApi() {
     setError(null);
 
     try {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      };
+      let bodyToSend = options.body;
+      let headersToSend = { ...(options.headers || {}) };
+
+      // 🔥 КЛЮЧЕВОЕ ИСПРАВЛЕНИЕ: Правильная обработка FormData для фото
+      if (options.body instanceof FormData) {
+        bodyToSend = options.body;
+        // Браузер САМ установит правильный Content-Type с boundary для файлов.
+        // Мы удаляем application/json, иначе сервер не увидит данные и вернет {} !
+        delete headersToSend['Content-Type'];
+      } else if (options.body && typeof options.body === 'object') {
+        bodyToSend = JSON.stringify(options.body);
+        headersToSend['Content-Type'] = 'application/json';
+      }
 
       const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         ...options,
-        headers,
+        body: bodyToSend,
+        headers: headersToSend,
       });
 
       const data = await response.json().catch(() => ({}));

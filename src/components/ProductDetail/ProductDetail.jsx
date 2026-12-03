@@ -37,6 +37,12 @@ const ProductDetail = ({
     onAddToComparison();
   };
 
+  // 🔥 Определяем, есть ли у товара изображение (загруженное photo или старое image)
+  const hasImage = !!(product.photo || product.image);
+  const imageUrl = product.photo 
+    ? `http://10.100.1.70:8000${product.photo}` 
+    : product.image;
+
   return (
     <div className="product-detail-container">
       {/* Кнопка назад */}
@@ -46,9 +52,10 @@ const ProductDetail = ({
 
       {/* Изображение / иконка товара */}
       <div className="product-hero">
-        {product.image ? (
+        {/* 🔥 ИСПРАВЛЕНО: Показываем photo (с сервера) или image (старое поле) */}
+        {hasImage ? (
           <img
-            src={product.image}
+            src={imageUrl}
             alt={product.title}
             className="product-image"
             onError={(e) => {
@@ -57,7 +64,9 @@ const ProductDetail = ({
             }}
           />
         ) : null}
-        <div className="product-icon-large" style={{ display: product.image ? 'none' : 'flex' }}>
+        
+        {/* 🔥 ИСПРАВЛЕНО: Скрываем эмодзи, если есть photo или image */}
+        <div className="product-icon-large" style={{ display: hasImage ? 'none' : 'flex' }}>
           {product.icon || '📦'}
         </div>
 
@@ -112,10 +121,10 @@ const ProductDetail = ({
         {/* Цена */}
         <div className="product-price-section">
           {product.isSale && product.oldPrice && (
-            <span className="old-price">{product.oldPrice.toLocaleString('ru-RU')} ₽</span>
+            <span className="old-price">{Number(product.oldPrice).toLocaleString('ru-RU')} ₽</span>
           )}
           <span className="current-price">
-            {product.price.toLocaleString('ru-RU')} ₽
+            {Number(product.price).toLocaleString('ru-RU')} ₽
           </span>
           {product.isSale && (
             <span className="sale-badge">🔥 Акция</span>
@@ -167,8 +176,8 @@ const ProductDetail = ({
 
         {quantity > 0 && (
           <div className="cart-summary-small">
-            В корзине: <strong>{quantity} шт.</strong> × {product.price.toLocaleString('ru-RU')} ₽ ={' '}
-            <strong>{(quantity * product.price).toLocaleString('ru-RU')} ₽</strong>
+            В корзине: <strong>{quantity} шт.</strong> × {Number(product.price).toLocaleString('ru-RU')} ₽ ={' '}
+            <strong>{(quantity * Number(product.price)).toLocaleString('ru-RU')} ₽</strong>
           </div>
         )}
       </div>
