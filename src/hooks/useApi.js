@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 
 // 🔥 ЖЕСТКО ЗАДАЕМ ПРАВИЛЬНЫЙ АДРЕС СЕРВЕРА
-const API_BASE_URL = 'https://everestshop.duckdns.org';
+const API_BASE_URL = ''; //Пустая строка обращается к тому же домену где бекенд
 
 export function useApi() {
   const [loading, setLoading] = useState(false);
